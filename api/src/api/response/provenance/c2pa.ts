@@ -73,7 +73,8 @@ export function manifestLink(source: ProvenanceWorkSource): string {
   return `<${workLink(source)}?as=c2pa>; rel="c2pa-manifest"`;
 }
 
-function workLink(source: ProvenanceWorkSource): string {
+/** The work's metadata record: the asset its manifest is bound to. */
+export function workLink(source: ProvenanceWorkSource): string {
   return source.api_link ?? `${dcApiEndpoint()}/works/${source.id}`;
 }
 

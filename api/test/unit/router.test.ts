@@ -44,11 +44,15 @@ describe("Hono app routing", () => {
       ["GET", "/file-sets/:id/annotations"],
       ["GET", "/file-sets/:id/authorization"],
       ["GET", "/file-sets/:id/download"],
+      ["GET", "/file-sets/:id/provenance"],
       ["GET", "/file-sets/:id"],
       ["GET", "/works/:id/authorization"],
       ["GET", "/works/:id/thumbnail"],
       ["GET", "/works/:id/similar"],
+      ["GET", "/works/:id/provenance"],
       ["GET", "/works/:id"],
+      ["GET", "/spec/provenance/0"],
+      ["GET", "/context/provenance.json"],
       ["GET", "/search/:models"],
       ["GET", "/search"],
       ["POST", "/search/:models"],
@@ -78,6 +82,18 @@ describe("Hono app routing", () => {
     it("routes /works/:id/authorization before /works/:id", () => {
       expect(routes.indexOf("GET /works/:id/authorization")).toBeLessThan(
         routes.indexOf("GET /works/:id"),
+      );
+    });
+
+    it("routes /works/:id/provenance before /works/:id", () => {
+      expect(routes.indexOf("GET /works/:id/provenance")).toBeLessThan(
+        routes.indexOf("GET /works/:id"),
+      );
+    });
+
+    it("routes /file-sets/:id/provenance before /file-sets/:id", () => {
+      expect(routes.indexOf("GET /file-sets/:id/provenance")).toBeLessThan(
+        routes.indexOf("GET /file-sets/:id"),
       );
     });
 

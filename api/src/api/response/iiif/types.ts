@@ -35,10 +35,12 @@ export interface FileSetSource {
   download_url?: string;
   api_link?: string;
   webvtt?: string;
+  c2pa_manifest?: string | null;
   group_with?: string;
   work_id?: string;
   work_title?: string;
   description?: string;
+  modified_date?: string;
   extracted_metadata?: {
     exif?: {
       value?: {

@@ -1,0 +1,449 @@
+import {
+  describe,
+  it,
+  beforeAll,
+  beforeEach,
+  afterEach,
+  afterAll,
+  expect,
+} from "bun:test";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { Validator, type Schema } from "jsonschema";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  buildRequest,
+  sendRequest,
+  setupEnv,
+  teardownEnv,
+  testFixture,
+} from "../test-helpers/index.ts";
+
+const INDEX = "https://index.test.library.northwestern.edu";
+const WORK_URL = `${INDEX}/dc-v2-work/_doc/1234`;
+const FILE_SET_URL = `${INDEX}/dc-v2-file-set/_doc/1234`;
+const API = "https://thisisafakeapiurl";
+const PROFILE = `${API}/spec/provenance/0`;
+const CONTEXT = [
+  "http://www.w3.org/ns/anno.jsonld",
+  `${API}/context/provenance.json`,
+];
+const C2PA_PROFILE = "https://c2pa.org/specifications/specifications/2.4/";
+const PREMIS_XSD = new URL("../fixtures/premis/premis.xsd", import.meta.url)
+  .pathname;
+
+const SIDECAR = "https://iiif.test/public/c2pa/12/34/1234.c2pa";
+const ANNOTATION_ID = "36a47020-5410-4dda-a7ca-967fe3885bcd";
+
+const signingEnv = {
+  C2PA_CERTIFICATE: testFixture("c2pa/test-chain.pem"),
+  C2PA_KEY: testFixture("c2pa/test-key.pem"),
+};
+
+// A work whose provenance export covers one of its file sets, that file set's
+// transcription, and something else entirely.
+function workFixture(): Record<string, unknown> {
+  const doc = JSON.parse(testFixture("mocks/work-1234.json"));
+  doc._source.file_sets.push({
+    id: "1234",
+    role: "Access",
+    mime_type: "image/tiff",
+  });
+  doc._source.ai_provenance_exports = {
+    premis: {
+      premis_version: "3.0",
+      scope: { work_id: "1234" },
+      objects: [
+        {
+          identifier: { type: "Meadow Work", value: "1234" },
+          category: "intellectual_entity",
+        },
+        {
+          identifier: { type: "Meadow FileSet", value: "1234" },
+          category: "file",
+          file_set_id: "1234",
+        },
+        {
+          identifier: {
+            type: "Meadow FileSetAnnotation",
+            value: ANNOTATION_ID,
+          },
+          category: "representation",
+          target_id: ANNOTATION_ID,
+        },
+      ],
+      events: [
+        event("work-event", "activity-work", {
+          type: "Meadow Work",
+          value: "1234",
+        }),
+        event("transcription-event", "activity-transcription", {
+          type: "Meadow FileSetAnnotation",
+          value: ANNOTATION_ID,
+        }),
+      ],
+      agents: [
+        {
+          identifier: { type: "model", value: "test-model" },
+          type: "model",
+          name: "test-model",
+        },
+      ],
+      rights: [
+        { basis: "policy", activity_id: "activity-work" },
+        { basis: "policy", activity_id: "activity-transcription" },
+      ],
+    },
+  };
+  return doc;
+}
+
+function event(
+  id: string,
+  activityId: string,
+  target: { type: string; value: string },
+): Record<string, unknown> {
+  return {
+    identifier: { type: "Meadow AI activity event", value: id },
+    type: "metadata generation",
+    date_time: "2026-09-01T12:00:00.000000Z",
+    outcome: "success",
+    activity_id: activityId,
+    target,
+    linking_agents: [],
+  };
+}
+
+function fileSetFixture(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const doc = JSON.parse(testFixture("mocks/fileset-image-canvas-1234.json"));
+  Object.assign(doc._source, {
+    work_id: "1234",
+    modified_date: "2026-10-01T12:00:00.000000Z",
+    annotations: [{ id: ANNOTATION_ID, type: "transcription", content: "x" }],
+    ...overrides,
+  });
+  return doc;
+}
+
+const credentialed = { c2pa_manifest: SIDECAR };
+
+async function get(
+  path: string,
+  as?: string,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  return await sendRequest(
+    buildRequest("GET", path, {
+      pathParams: { id: 1234 },
+      queryParams: as ? { as } : {},
+      headers,
+    }),
+  );
+}
+
+async function validateDescription(response: Response) {
+  const schemaResponse = await get("/spec/provenance/0");
+  const schema = (await schemaResponse.json()) as Schema;
+  const description = await response.json();
+  const result = new Validator().validate(description, schema);
+  expect(result.errors.map(String)).toEqual([]);
+  return description;
+}
+
+function validatePremis(xml: string): { valid: boolean; report: string } {
+  const file = join(mkdtempSync(join(tmpdir(), "premis-")), "file-set.xml");
+  writeFileSync(file, xml);
+  const result = Bun.spawnSync([
+    "xmllint",
+    "--noout",
+    "--nonet",
+    "--schema",
+    PREMIS_XSD,
+    file,
+  ]);
+  return { valid: result.exitCode === 0, report: result.stderr.toString() };
+}
+
+describe("Provenance service", () => {
+  const server = setupServer();
+  const serveWork = (doc = workFixture()) =>
+    server.use(http.get(WORK_URL, () => HttpResponse.json(doc)));
+  const serveFileSet = (doc = fileSetFixture()) =>
+    server.use(http.get(FILE_SET_URL, () => HttpResponse.json(doc)));
+
+  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  beforeEach(() => setupEnv());
+  afterEach(() => {
+    server.resetHandlers();
+    teardownEnv();
+  });
+  afterAll(() => server.close());
+
+  describe("GET /works/{id}/provenance", () => {
+    it("annotates the Manifest with the work's signed manifest store", async () => {
+      setupEnv(signingEnv);
+      serveWork();
+      const result = await get("/works/{id}/provenance", "iiif");
+      expect(result.status).toEqual(200);
+      expect(result.headers.get("content-type")).toEqual("application/ld+json");
+      expect(result.headers.get("last-modified")).toEqual(
+        "Thu, 13 Oct 2022 20:56:31 GMT",
+      );
+
+      const record = workFixture()._source as { api_link: string };
+      expect(await validateDescription(result)).toEqual({
+        "@context": CONTEXT,
+        id: `${API}/works/1234/provenance?as=iiif`,
+        type: "ProvenanceService",
+        profile: PROFILE,
+        provenance: {
+          id: `${API}/works/1234/provenance?as=iiif#annotation`,
+          type: "Annotation",
+          body: {
+            type: "Choice",
+            items: [
+              {
+                id: `${record.api_link}?as=c2pa`,
+                type: "Dataset",
+                format: "application/c2pa",
+                profile: C2PA_PROFILE,
+                label: { en: ["Content Credentials for the metadata record"] },
+              },
+            ],
+          },
+          target: { id: `${API}/works/1234?as=iiif`, type: "Manifest" },
+        },
+      });
+    });
+
+    it("is the default representation", async () => {
+      serveWork();
+      const result = await get("/works/{id}/provenance");
+      expect(result.status).toEqual(200);
+      expect((await result.json()).type).toEqual("ProvenanceService");
+    });
+
+    it("offers the unsigned definition where signing isn't configured", async () => {
+      serveWork();
+      const description = await validateDescription(
+        await get("/works/{id}/provenance"),
+      );
+      expect(description.provenance.body.items[0].format).toEqual(
+        "application/json",
+      );
+    });
+
+    it("404s a work the caller can't see", async () => {
+      server.use(
+        http.get(WORK_URL, () =>
+          HttpResponse.json(
+            JSON.parse(testFixture("mocks/missing-work-1234.json")),
+          ),
+        ),
+      );
+      const result = await get("/works/{id}/provenance");
+      expect(result.status).toEqual(404);
+    });
+
+    it.each(["c2pa", "premis"])("redirects as=%s to the work", async (as) => {
+      const result = await get("/works/{id}/provenance", as);
+      expect(result.status).toEqual(303);
+      expect(result.headers.get("location")).toEqual(
+        `${API}/works/1234?as=${as}`,
+      );
+    });
+
+    it("keeps the description for a client that asks for JSON", async () => {
+      serveWork();
+      const result = await get("/works/{id}/provenance", undefined, {
+        accept: "application/json",
+      });
+      expect(result.status).toEqual(200);
+      expect((await result.json()).type).toEqual("ProvenanceService");
+      expect(result.headers.get("vary")).toContain("Accept");
+    });
+
+    it("rejects a format it doesn't offer", async () => {
+      const result = await get("/works/{id}/provenance", "opensearch");
+      expect(result.status).toEqual(406);
+    });
+  });
+
+  describe("GET /file-sets/{id}/provenance", () => {
+    it("annotates the painting body with its source file's store", async () => {
+      serveFileSet(fileSetFixture(credentialed));
+      const result = await get("/file-sets/{id}/provenance", "iiif");
+      expect(result.status).toEqual(200);
+      expect(result.headers.get("last-modified")).toEqual(
+        "Thu, 01 Oct 2026 12:00:00 GMT",
+      );
+
+      expect(await validateDescription(result)).toEqual({
+        "@context": CONTEXT,
+        id: `${API}/file-sets/1234/provenance?as=iiif`,
+        type: "ProvenanceService",
+        profile: PROFILE,
+        provenance: {
+          id: `${API}/file-sets/1234/provenance?as=iiif#annotation`,
+          type: "Annotation",
+          body: {
+            type: "Choice",
+            items: [
+              {
+                id: `${API}/file-sets/1234/provenance?as=c2pa`,
+                type: "Dataset",
+                format: "application/c2pa",
+                profile: C2PA_PROFILE,
+                label: { en: ["Content Credentials for the source file"] },
+              },
+            ],
+          },
+          target: {
+            id: "https://index.test.library.northwestern.edu/iiif/3/1234/full/^600,/0/default.jpg",
+            type: "Image",
+          },
+        },
+      });
+    });
+
+    // PLACEHOLDER: until Meadow indexes sidecars, every file set offers one.
+    // Without the placeholder, this file set's Choice has no items.
+    it("offers the source file's store before Meadow indexes it", async () => {
+      serveFileSet();
+      const description = await validateDescription(
+        await get("/file-sets/{id}/provenance"),
+      );
+      expect(description.provenance.body.items).toHaveLength(1);
+    });
+
+    it("redirects as=c2pa to the file set's sidecar", async () => {
+      serveFileSet(fileSetFixture(credentialed));
+      const result = await get("/file-sets/{id}/provenance", "c2pa");
+      expect(result.status).toEqual(303);
+      expect(result.headers.get("location")).toEqual(SIDECAR);
+    });
+
+    it("404s as=c2pa for a file set without credentials", async () => {
+      serveFileSet();
+      const result = await get("/file-sets/{id}/provenance", "c2pa");
+      expect(result.status).toEqual(404);
+    });
+
+    it("404s a file set the caller can't see", async () => {
+      server.use(
+        http.get(FILE_SET_URL, () =>
+          HttpResponse.json(
+            JSON.parse(testFixture("mocks/missing-fileset-1234.json")),
+          ),
+        ),
+      );
+      for (const as of ["iiif", "c2pa", "premis"]) {
+        const result = await get("/file-sets/{id}/provenance", as);
+        expect(result.status).toEqual(404);
+      }
+    });
+
+    it("scopes PREMIS to the file set and its annotations", async () => {
+      serveFileSet();
+      serveWork();
+      const result = await get("/file-sets/{id}/provenance", "premis", {
+        accept: "application/json",
+      });
+      expect(result.status).toEqual(200);
+
+      const { data } = await result.json();
+      expect(data.scope).toEqual({ work_id: "1234", file_set_id: "1234" });
+      expect(
+        data.objects.map(
+          ({ identifier }: { identifier: unknown }) => identifier,
+        ),
+      ).toEqual([
+        { type: "Meadow FileSet", value: "1234" },
+        { type: "Meadow FileSetAnnotation", value: ANNOTATION_ID },
+      ]);
+      expect(
+        data.events.map(
+          ({ identifier }: { identifier: { value: string } }) =>
+            identifier.value,
+        ),
+      ).toEqual(["transcription-event"]);
+      expect(data.rights).toEqual([
+        { basis: "policy", activity_id: "activity-transcription" },
+      ]);
+      expect(data.agents).toHaveLength(1);
+    });
+
+    it("returns file-set PREMIS XML that validates against the schema", async () => {
+      serveFileSet();
+      serveWork();
+      const result = await get("/file-sets/{id}/provenance", "premis");
+      expect(result.headers.get("content-type") ?? "").toMatch(
+        /application\/xml/,
+      );
+      const { valid, report } = validatePremis(await result.text());
+      expect(valid, report).toBe(true);
+    });
+
+    it("describes a file set its work's export never mentions", async () => {
+      serveFileSet(fileSetFixture({ id: "5678", annotations: null }));
+      serveWork();
+      const result = await get("/file-sets/{id}/provenance", "premis", {
+        accept: "application/json",
+      });
+      const { data } = await result.json();
+      expect(data.objects).toEqual([
+        {
+          identifier: { type: "Meadow FileSet", value: "5678" },
+          category: "file",
+          file_set_id: "5678",
+        },
+      ]);
+      expect(data.events).toEqual([]);
+      expect(data.rights).toEqual([]);
+    });
+
+    it("keeps the description for a client that asks for JSON", async () => {
+      serveFileSet();
+      const result = await get("/file-sets/{id}/provenance", undefined, {
+        accept: "application/json",
+      });
+      expect(result.status).toEqual(200);
+      expect((await result.json()).type).toEqual("ProvenanceService");
+    });
+
+    it("rejects a format it doesn't offer", async () => {
+      serveFileSet();
+      const result = await get("/file-sets/{id}/provenance", "opensearch");
+      expect(result.status).toEqual(406);
+    });
+  });
+
+  describe("profile", () => {
+    it("serves the schema at its own $id", async () => {
+      const result = await get("/spec/provenance/0");
+      expect(result.status).toEqual(200);
+      expect(result.headers.get("content-type")).toEqual(
+        "application/schema+json",
+      );
+      const schema = await result.json();
+      expect(schema.$id).toEqual(PROFILE);
+      expect(schema.properties["@context"].const).toEqual(CONTEXT);
+      expect(JSON.stringify(schema)).not.toContain("{api}");
+    });
+
+    it("serves the JSON-LD context for the profile's terms", async () => {
+      const result = await get("/context/provenance.json");
+      expect(result.status).toEqual(200);
+      expect(result.headers.get("content-type")).toEqual("application/ld+json");
+      const { "@context": context } = await result.json();
+      expect(context.nulprov).toEqual(`${PROFILE}#`);
+      expect(Object.keys(context)).toEqual(
+        expect.arrayContaining(["ProvenanceService", "provenance", "profile"]),
+      );
+    });
+  });
+});

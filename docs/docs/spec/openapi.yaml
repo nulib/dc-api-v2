@@ -191,6 +191,40 @@ paths:
       responses:
         200:
           $ref: "./types.yaml#/components/responses/AnnotationsResponse"
+  /file-sets/{id}/provenance:
+    get:
+      operationId: getFileSetProvenance
+      tags:
+        - FileSet
+      parameters:
+        - $ref: "./types.yaml#/components/parameters/id"
+        - $ref: "./types.yaml#/components/parameters/provenanceAs"
+      responses:
+        200:
+          description: >-
+            The file set's IIIF ProvenanceService description (`as=iiif`): a
+            W3C annotation of the painting annotation body whose body is a
+            Choice of provenance records, today the C2PA Manifest Store of the
+            source file. With `as=premis`, the work's PREMIS document scoped to
+            the file set and its annotations.
+          content:
+            application/ld+json:
+              schema:
+                type: object
+            application/xml:
+              schema:
+                type: string
+                description: A PREMIS 3.0 document (`as=premis`)
+            application/json:
+              schema:
+                type: object
+                description: PREMIS-shaped provenance (`as=premis` with an `Accept` header of `application/json`)
+        303:
+          description: "`as=c2pa` redirects to the source file's C2PA Manifest Store"
+        406:
+          description: An `as` value the endpoint doesn't offer
+        404:
+          description: The file set was not found, or (`as=c2pa`) its source file has no Content Credentials
   /annotations/{id}:
     get:
       operationId: getAnnotationById
@@ -286,6 +320,35 @@ paths:
                 description: A PREMIS 3.0 document (`as=premis`) describing the AI provenance of the work's metadata
         503:
           description: A C2PA manifest was requested but could not be signed
+  /works/{id}/provenance:
+    get:
+      operationId: getWorkProvenance
+      tags:
+        - Work
+      parameters:
+        - $ref: "./types.yaml#/components/parameters/id"
+        - $ref: "./types.yaml#/components/parameters/provenanceAs"
+      responses:
+        200:
+          description: >-
+            The work's IIIF ProvenanceService description (`as=iiif`): a W3C
+            annotation of the work's IIIF Manifest whose body is a Choice of
+            provenance records, today the C2PA Manifest Store of the work's
+            metadata record. The Manifest names this service when signing is
+            configured. The description validates against the JSON Schema at
+            `/spec/provenance/0`.
+          content:
+            application/ld+json:
+              schema:
+                type: object
+        303:
+          description: >-
+            `as=c2pa` and `as=premis` redirect to the work's own `?as=c2pa`
+            and `?as=premis` responses
+        406:
+          description: An `as` value the endpoint doesn't offer
+        404:
+          description: The work was not found
   /works/{id}/similar:
     get:
       operationId: getSimilarWorks

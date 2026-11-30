@@ -1,0 +1,65 @@
+import { getFileSet, getWork } from "../api/opensearch.ts";
+import { transformError } from "../api/response/error.ts";
+import { negotiate } from "../api/response/negotiate.ts";
+import { fileSetTransform as provenanceResponse } from "../api/response/provenance/iiif.ts";
+import { transform as premisResponse } from "../api/response/provenance/premis.ts";
+import { fileSetManifestUrl } from "../api/response/provenance/service.ts";
+import type { Context } from "hono";
+import type { AppEnv } from "../types.ts";
+import type { OpenSearchGetResponse } from "../api/opensearch-types.ts";
+import type { FileSetSource } from "../api/response/iiif/types.ts";
+
+type SearchResponse = { status: number; body: string };
+type Access = { allowPrivate: boolean; allowUnpublished: boolean };
+
+export const handler = async (c: Context<AppEnv>): Promise<Response> => {
+  const id = c.req.param("id")!;
+  const userToken = c.get("userToken");
+  const access = {
+    allowPrivate: userToken.isSuperUser() || userToken.isReadingRoom(),
+    allowUnpublished: userToken.isSuperUser(),
+  };
+  const esResponse = await getFileSet(id, access);
+
+  return negotiate(
+    c,
+    {
+      iiif: () => provenanceResponse(esResponse),
+      // As for a work, only a request that names one by `as` gets the others.
+      ...(c.req.query("as")
+        ? {
+            c2pa: () => sidecar(esResponse),
+            premisxml: () => premis(esResponse, "xml", access),
+            premisjson: () => premis(esResponse, "json", access),
+          }
+        : {}),
+    },
+    { preferred: "iiif" },
+  );
+};
+
+// Meadow's sidecar for the source file, where it publishes one.
+function sidecar(esResponse: SearchResponse): Response {
+  if (esResponse.status !== 200) return transformError(esResponse);
+  const location = fileSetManifestUrl(fileSetSource(esResponse));
+  return location
+    ? new Response(null, { status: 303, headers: { location } })
+    : transformError({ status: 404 });
+}
+
+// A file set's PREMIS is its share of the work's.
+async function premis(
+  esResponse: SearchResponse,
+  format: "xml" | "json",
+  access: Access,
+): Promise<Response> {
+  if (esResponse.status !== 200) return transformError(esResponse);
+  const fileSet = fileSetSource(esResponse);
+  const workResponse = await getWork(fileSet.work_id!, access);
+  return premisResponse(workResponse, { format, fileSet });
+}
+
+function fileSetSource(esResponse: SearchResponse): FileSetSource {
+  return (JSON.parse(esResponse.body) as OpenSearchGetResponse<FileSetSource>)
+    ._source!;
+}

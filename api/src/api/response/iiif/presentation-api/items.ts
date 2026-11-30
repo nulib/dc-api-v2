@@ -1,5 +1,6 @@
 import { dimensions } from "../dimensions.ts";
 import { dcApiEndpoint } from "../../../../environment.ts";
+import { fileSetProvenanceService } from "../../provenance/service.ts";
 import type { CanvasInstanceBuilder } from "iiif-builder";
 import type { FileSetAnnotation, FileSetSource } from "../types.ts";
 
@@ -58,7 +59,19 @@ export function buildAnnotationBody(
   if (isImage(workType) && fileSet.representative_image_url)
     body.service = buildImageService(fileSet.representative_image_url!);
   if (isAudioVideo(workType)) body.duration = fileSet.duration;
+  addProvenanceService(body, fileSet);
   return body;
+}
+
+// After the image service, which some viewers take to be `service[0]`.
+export function addProvenanceService(
+  body: Record<string, unknown>,
+  fileSet: FileSetSource,
+): void {
+  const provenance = fileSetProvenanceService(fileSet);
+  if (provenance) {
+    body.service = [...((body.service as unknown[]) ?? []), provenance];
+  }
 }
 
 export function buildAnnotationBodyId(

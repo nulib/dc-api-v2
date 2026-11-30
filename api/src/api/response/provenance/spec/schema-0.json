@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "{api}/spec/provenance/0",
+  "title": "ProvenanceService description, version 0",
+  "description": "The body of GET /works/{id}/provenance?as=iiif and GET /file-sets/{id}/provenance?as=iiif.",
+  "type": "object",
+  "required": ["@context", "id", "type", "profile", "provenance"],
+  "properties": {
+    "@context": {
+      "const": [
+        "http://www.w3.org/ns/anno.jsonld",
+        "{api}/context/provenance.json"
+      ]
+    },
+    "id": { "type": "string", "format": "uri" },
+    "type": { "const": "ProvenanceService" },
+    "profile": { "const": "{api}/spec/provenance/0" },
+    "provenance": { "$ref": "#/$defs/annotation" }
+  },
+  "$defs": {
+    "languageMap": {
+      "type": "object",
+      "additionalProperties": { "type": "array", "items": { "type": "string" } }
+    },
+    "annotation": {
+      "description": "A W3C Web Annotation of the described resource, whose body is the choice of its provenance records.",
+      "type": "object",
+      "required": ["id", "type", "body", "target"],
+      "properties": {
+        "id": { "type": "string", "format": "uri" },
+        "type": { "const": "Annotation" },
+        "body": { "$ref": "#/$defs/choice" },
+        "target": { "$ref": "#/$defs/target" }
+      }
+    },
+    "choice": {
+      "description": "Alternative provenance records for the target, most preferred first, of which a client uses one.",
+      "type": "object",
+      "required": ["type", "items"],
+      "properties": {
+        "type": { "const": "Choice" },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/provenanceRecord" }
+        }
+      }
+    },
+    "provenanceRecord": {
+      "type": "object",
+      "required": ["id", "type", "format"],
+      "properties": {
+        "id": { "type": "string", "format": "uri" },
+        "type": { "type": "string" },
+        "format": {
+          "type": "string",
+          "description": "For C2PA, application/c2pa is a signed Manifest Store and application/json its unsigned definition."
+        },
+        "profile": { "type": "string", "format": "uri" },
+        "label": { "$ref": "#/$defs/languageMap" }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "format": "uri" },
+        "type": {
+          "enum": ["Manifest", "Image", "Sound", "Video", "Text", "Dataset"]
+        }
+      }
+    },
+    "serviceReference": {
+      "description": "The entry a Manifest or painting annotation body carries in its service array.",
+      "type": "object",
+      "required": ["id", "type", "profile"],
+      "properties": {
+        "id": { "type": "string", "format": "uri" },
+        "type": { "const": "ProvenanceService" },
+        "profile": { "const": "{api}/spec/provenance/0" }
+      }
+    }
+  }
+}

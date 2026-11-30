@@ -7,6 +7,12 @@ import {
 } from "../../../environment.ts";
 import { transformError } from "../error.ts";
 import { getWorkFileSets } from "../../opensearch.ts";
+import { signingConfigured } from "../../c2pa.ts";
+import {
+  hasSourceCredentials,
+  presentationContexts,
+  provenanceService,
+} from "../provenance/service.ts";
 import {
   addSupplementingAnnotationToCanvas,
   addThumbnailToCanvas,
@@ -319,13 +325,27 @@ export async function transform(
       }
     }
 
+    const services: Record<string, unknown>[] = [];
     if (Object.keys(transcriptionMap).length > 0) {
-      (jsonManifest as Record<string, unknown>).service = [
-        {
-          id: `${dcApiEndpoint()}/works/${source.id}/search?as=iiif`,
-          type: "SearchService2",
-        },
-      ];
+      services.push({
+        id: `${dcApiEndpoint()}/works/${source.id}/search?as=iiif`,
+        type: "SearchService2",
+      });
+    }
+    // Only where `?as=c2pa` signs, the same test as the work's `Link` header.
+    if (signingConfigured()) {
+      services.push(provenanceService("works", source.id));
+    }
+    if (services.length > 0) {
+      (jsonManifest as Record<string, unknown>).service = services;
+    }
+    // The extension's context, wherever its services may appear.
+    if (
+      signingConfigured() ||
+      source.file_sets.some((fs) => hasSourceCredentials(fs))
+    ) {
+      (jsonManifest as Record<string, unknown>)["@context"] =
+        presentationContexts();
     }
     (jsonManifest as Record<string, unknown>).provider = [provider];
     (jsonManifest as Record<string, unknown>).logo = [nulLogo];

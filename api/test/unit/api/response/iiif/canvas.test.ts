@@ -50,7 +50,8 @@ describe("FileSet as IIIF Canvas response transformer", () => {
   it("transforms an image file set response to a Canvas", async () => {
     const { source, canvas } = await setup();
 
-    expect(canvas["@context"]).toEqual(
+    // Extension contexts may precede it, as the provenance service's does.
+    expect([canvas["@context"]].flat().at(-1)).toEqual(
       "http://iiif.io/api/presentation/3/context.json",
     );
     expect(canvas.id).toEqual(
@@ -142,6 +143,28 @@ describe("FileSet as IIIF Canvas response transformer", () => {
       type: "ImageService3",
       profile: "http://iiif.io/api/image/3/level2.json",
     });
+  });
+
+  it("adds a provenance service after the image service when the file set has credentials", async () => {
+    const doc = JSON.parse(testFixture("mocks/fileset-image-canvas-1234.json"));
+    doc._source.c2pa_manifest = "https://iiif.test/1234.c2pa";
+    const result = await transform({ status: 200, body: JSON.stringify(doc) });
+    const canvas = await result.json();
+    const body = canvas.items[0].items[0].body;
+
+    expect(body.service.map((s: { type: string }) => s.type)).toEqual([
+      "ImageService3",
+      "ProvenanceService",
+    ]);
+    expect(body.service[1]).toEqual({
+      id: `${dcApiEndpoint()}/file-sets/1234/provenance?as=iiif`,
+      type: "ProvenanceService",
+      profile: `${dcApiEndpoint()}/spec/provenance/0`,
+    });
+    expect(canvas["@context"]).toEqual([
+      `${dcApiEndpoint()}/context/provenance.json`,
+      "http://iiif.io/api/presentation/3/context.json",
+    ]);
   });
 
   it("adds placeholderCanvas for image file sets with dimensions", async () => {

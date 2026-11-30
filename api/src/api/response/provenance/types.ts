@@ -82,7 +82,7 @@ export interface PremisRights {
 
 export interface PremisExport {
   premis_version: string;
-  scope: { work_id: string };
+  scope: { work_id: string; file_set_id?: string };
   objects: PremisObject[];
   events: PremisEvent[];
   agents: PremisAgent[];
@@ -93,6 +93,7 @@ export interface ProvenanceWorkSource {
   id: string;
   title?: string | null;
   api_link?: string;
+  modified_date?: string | null;
   file_sets?: { id: string; mime_type?: string | null }[] | null;
   ai_provenance_exports?: {
     c2pa?: C2paExport;

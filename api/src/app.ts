@@ -12,9 +12,15 @@ import { handler as fileSetSearch } from "./handlers/get-file-set-search.ts";
 import { handler as annotationById } from "./handlers/get-annotation-by-id.ts";
 import { handler as fileSetAuth } from "./handlers/get-file-set-auth.ts";
 import { handler as fileSetDownload } from "./handlers/get-file-set-download.ts";
+import { handler as fileSetProvenance } from "./handlers/get-file-set-provenance.ts";
 import { handler as providerCapabilities } from "./handlers/get-provider-capabilities.ts";
 import { handler as workAuth } from "./handlers/get-work-auth.ts";
 import { handler as workById } from "./handlers/get-work-by-id.ts";
+import { handler as workProvenance } from "./handlers/get-work-provenance.ts";
+import {
+  contextHandler as provenanceContext,
+  schemaHandler as provenanceSchema,
+} from "./handlers/get-provenance-spec.ts";
 import { handler as thumbnail } from "./handlers/get-thumbnail.ts";
 import { handler as similar } from "./handlers/get-similar.ts";
 import { postSearch, getSearch } from "./handlers/search.ts";
@@ -96,6 +102,7 @@ app.get("/file-sets/:id/search", fileSetSearch);
 app.get("/file-sets/:id/authorization", fileSetAuth);
 app.get("/file-sets/:id/download", fileSetDownload);
 app.get("/file-sets/:id/thumbnail", thumbnail);
+app.get("/file-sets/:id/provenance", fileSetProvenance);
 app.get("/file-sets/:id", fileSetById);
 
 // works (more specific before general)
@@ -103,6 +110,7 @@ app.get("/works/:id/authorization", workAuth);
 app.get("/works/:id/thumbnail", thumbnail);
 app.get("/works/:id/similar", similar);
 app.get("/works/:id/search", workSearch);
+app.get("/works/:id/provenance", workProvenance);
 app.get("/works/:id", workById);
 
 // search
@@ -110,6 +118,10 @@ app.get("/search/:models", getSearch);
 app.get("/search", getSearch);
 app.post("/search/:models", postSearch);
 app.post("/search", postSearch);
+
+// provenance service profile
+app.get("/spec/provenance/0", provenanceSchema);
+app.get("/context/provenance.json", provenanceContext);
 
 // shared links
 app.get("/shared-links/:id", sharedLink);

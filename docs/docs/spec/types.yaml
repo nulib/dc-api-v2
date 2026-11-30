@@ -104,6 +104,21 @@ components:
           - iiif
           - c2pa
           - premis
+    provenanceAs:
+      name: as
+      in: query
+      required: false
+      description: >-
+        Desired representation of a provenance resource: `iiif` (the default)
+        is its ProvenanceService description, `c2pa` its C2PA Manifest Store,
+        and `premis` its PREMIS 3.0 record.
+      schema:
+        type: string
+        default: iiif
+        enum:
+          - iiif
+          - c2pa
+          - premis
     thumbnailAspect:
       name: aspect
       in: query
