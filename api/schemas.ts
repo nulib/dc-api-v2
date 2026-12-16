@@ -57,6 +57,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             accession_number: string;
+            /** @description Whether Meadow has stored Content Credentials (a C2PA sidecar) for the file set's source file */
+            c2pa_manifest?: boolean;
             description: string | null;
             download_url: string | null;
             duration: number | null;

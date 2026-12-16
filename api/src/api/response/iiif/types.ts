@@ -35,7 +35,7 @@ export interface FileSetSource {
   download_url?: string;
   api_link?: string;
   webvtt?: string;
-  c2pa_manifest?: string | null;
+  c2pa_manifest?: boolean | null;
   group_with?: string;
   work_id?: string;
   work_title?: string;

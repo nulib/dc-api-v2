@@ -66,6 +66,10 @@ Parameters:
     Description: Currently enabled features per auth provider
     Default: |
       {"magic":["chat"],"nusso":["chat"]}
+  PreservationBucket:
+    Type: String
+    Description: Meadow Preservation Bucket, where the API reads C2PA sidecars (leave blank to serve none)
+    Default: ""
   PyramidBucket:
     Type: String
     Description: Meadow Pyramid Bucket
@@ -93,6 +97,8 @@ Conditions:
           - ""
   DeployChat:
     Fn::Equals: [!Ref DeployChat, "true"]
+  HasPreservationBucket:
+    Fn::Not: [!Equals [!Ref PreservationBucket, ""]]
   HoneybadgerDisabled:
     Fn::Equals:
       - !Ref HoneybadgerApiKey
@@ -188,6 +194,7 @@ Resources:
               - !Ref AWS::NoValue
               - !Ref HoneybadgerRevision
           MAGIC_LINK_EMAIL_TEMPLATE: !Ref magicLinkEmailTemplate
+          PRESERVATION_BUCKET: !Ref PreservationBucket
           PROVIDER_CAPABILITIES: !Ref ProviderCapabilities
           READING_ROOM_IPS: !Ref ReadingRoomIPs
           REPOSITORY_EMAIL: !Ref RepositoryEmail
@@ -210,6 +217,15 @@ Resources:
               Action:
                 - s3:GetObject
               Resource: !Sub "arn:aws:s3:::${PyramidBucket}/*"
+            # C2PA sidecars only: never the preservation files beside them.
+            - Fn::If:
+                - HasPreservationBucket
+                - Sid: ReadC2paSidecars
+                  Effect: Allow
+                  Action:
+                    - s3:GetObject
+                  Resource: !Sub "arn:aws:s3:::${PreservationBucket}/*.c2pa"
+                - !Ref AWS::NoValue
             - Sid: ESHTTPPolicy
               Effect: Allow
               Action:

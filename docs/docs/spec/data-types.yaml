@@ -135,6 +135,9 @@ components:
           format: uuid
         accession_number:
           type: string
+        c2pa_manifest:
+          type: boolean
+          description: Whether Meadow has stored Content Credentials (a C2PA sidecar) for the file set's source file
         description:
           type: string
           nullable: true

@@ -205,12 +205,20 @@ paths:
             The file set's IIIF ProvenanceService description (`as=iiif`): a
             W3C annotation of the painting annotation body whose body is a
             Choice of provenance records, today the C2PA Manifest Store of the
-            source file. With `as=premis`, the work's PREMIS document scoped to
-            the file set and its annotations.
+            source file. With `as=c2pa`, that Manifest Store: a C2PA sidecar
+            bound to the preservation file, which carries a thumbnail of the
+            image and so needs the same access as the full image. With
+            `as=premis`, the work's PREMIS document scoped to the file set and
+            its annotations.
           content:
             application/ld+json:
               schema:
                 type: object
+            application/c2pa:
+              schema:
+                type: string
+                format: binary
+                description: The source file's C2PA Manifest Store (`as=c2pa`)
             application/xml:
               schema:
                 type: string
@@ -219,12 +227,12 @@ paths:
               schema:
                 type: object
                 description: PREMIS-shaped provenance (`as=premis` with an `Accept` header of `application/json`)
-        303:
-          description: "`as=c2pa` redirects to the source file's C2PA Manifest Store"
-        406:
-          description: An `as` value the endpoint doesn't offer
+        403:
+          description: "`as=c2pa` for a file set whose image the caller may not see"
         404:
           description: The file set was not found, or (`as=c2pa`) its source file has no Content Credentials
+        406:
+          description: An `as` value the endpoint doesn't offer
   /annotations/{id}:
     get:
       operationId: getAnnotationById

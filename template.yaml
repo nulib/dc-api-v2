@@ -83,6 +83,10 @@ Parameters:
     Description: Currently enabled features per auth provider
     Default: |
       {"magic":["chat"],"nusso":["chat"]}
+  PreservationBucket:
+    Type: String
+    Description: Meadow Preservation Bucket, where the API reads C2PA sidecars (leave blank to serve none)
+    Default: ""
   PyramidBucket:
     Type: String
     Description: Meadow Pyramid Bucket
@@ -154,6 +158,7 @@ Resources:
         HoneybadgerEnv: !Ref HoneybadgerEnv
         HoneybadgerRevision: !Ref HoneybadgerRevision
         LogRetentionInDays: !Ref ApiLogRetentionInDays
+        PreservationBucket: !Ref PreservationBucket
         ProviderCapabilities: !Ref ProviderCapabilities
         PyramidBucket: !Ref PyramidBucket
         ReadingRoomIPs: !Ref ReadingRoomIPs

@@ -661,6 +661,8 @@ describe("Provenance service in the Manifest", () => {
     "http://iiif.io/api/presentation/3/context.json",
   ];
 
+  beforeEach(() => setupEnv({ PRESERVATION_BUCKET: "preservation.test" }));
+
   // The work fixture, with `c2pa_manifest` indexed on the file sets given.
   async function manifestFor(
     fixture: string,
@@ -669,7 +671,7 @@ describe("Provenance service in the Manifest", () => {
     const doc = JSON.parse(testFixture(fixture));
     for (const fileSet of doc._source.file_sets) {
       if (credentialed.includes(fileSet.id)) {
-        fileSet.c2pa_manifest = `https://iiif.test/${fileSet.id}.c2pa`;
+        fileSet.c2pa_manifest = true;
       }
     }
     const result = await transform({ status: 200, body: JSON.stringify(doc) });
@@ -679,9 +681,9 @@ describe("Provenance service in the Manifest", () => {
   it("is left out where signing isn't configured", async () => {
     const manifest = await manifestFor("mocks/work-1234.json");
     expect(manifest.service).toBeUndefined();
-    // PLACEHOLDER: every file set's body has a service, which needs the
-    // context. Without it, this is the Presentation context alone.
-    expect(manifest["@context"]).toEqual(contexts());
+    expect(manifest["@context"]).toEqual(
+      "http://iiif.io/api/presentation/3/context.json",
+    );
   });
 
   it("follows the search service and adds the extension context", async () => {
@@ -728,12 +730,7 @@ describe("Provenance service in the Manifest", () => {
     expect(credentialed.service[1]).toEqual(
       provenance("file-sets", "076dcbd8-8c57-40e8-bdf7-dc9153c87a36"),
     );
-    // PLACEHOLDER: every file set has one. Without it, `other` has only its
-    // image service.
-    expect(other.service.map((s: Json) => s.type)).toEqual([
-      "ImageService3",
-      "ProvenanceService",
-    ]);
+    expect(other.service.map((s: Json) => s.type)).toEqual(["ImageService3"]);
     // A file set's service needs the extension context even where the work
     // isn't signed.
     expect(manifest["@context"]).toEqual(contexts());
@@ -749,5 +746,14 @@ describe("Provenance service in the Manifest", () => {
     ]);
     const body = manifest.items[0].items[0].items[0].body;
     expect(body.service).toEqual([provenance("file-sets", fileSet.id)]);
+  });
+
+  it("is left off bodies where the preservation bucket isn't configured", async () => {
+    setupEnv({ PRESERVATION_BUCKET: "" });
+    const manifest = await manifestFor("mocks/work-1234.json", [
+      "076dcbd8-8c57-40e8-bdf7-dc9153c87a36",
+    ]);
+    const body = manifest.items[0].items[0].items[0].body;
+    expect(body.service.map((s: Json) => s.type)).toEqual(["ImageService3"]);
   });
 });

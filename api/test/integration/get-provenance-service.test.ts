@@ -9,10 +9,13 @@ import {
 } from "bun:test";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+import { mockClient } from "aws-sdk-client-mock";
+import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3";
 import { Validator, type Schema } from "jsonschema";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ApiToken } from "../../src/api/api-token.ts";
 import {
   buildRequest,
   sendRequest,
@@ -34,7 +37,10 @@ const C2PA_PROFILE = "https://c2pa.org/specifications/specifications/2.4/";
 const PREMIS_XSD = new URL("../fixtures/premis/premis.xsd", import.meta.url)
   .pathname;
 
-const SIDECAR = "https://iiif.test/public/c2pa/12/34/1234.c2pa";
+const PRESERVATION_BUCKET = "preservation.test";
+// Meadow's preservation key for file set 1234, plus `.c2pa`.
+const SIDECAR_KEY = "12/34/1234.c2pa";
+const SIDECAR_BYTES = new Uint8Array([0x63, 0x32, 0x70, 0x61]);
 const ANNOTATION_ID = "36a47020-5410-4dda-a7ca-967fe3885bcd";
 
 const signingEnv = {
@@ -129,7 +135,7 @@ function fileSetFixture(
   return doc;
 }
 
-const credentialed = { c2pa_manifest: SIDECAR };
+const credentialed = { c2pa_manifest: true };
 
 async function get(
   path: string,
@@ -170,15 +176,23 @@ function validatePremis(xml: string): { valid: boolean; report: string } {
 
 describe("Provenance service", () => {
   const server = setupServer();
+  const s3 = mockClient(S3Client);
+  const serveSidecar = () =>
+    s3
+      .on(GetObjectCommand, { Bucket: PRESERVATION_BUCKET, Key: SIDECAR_KEY })
+      .resolves({
+        Body: { transformToByteArray: async () => SIDECAR_BYTES },
+      } as never);
   const serveWork = (doc = workFixture()) =>
     server.use(http.get(WORK_URL, () => HttpResponse.json(doc)));
   const serveFileSet = (doc = fileSetFixture()) =>
     server.use(http.get(FILE_SET_URL, () => HttpResponse.json(doc)));
 
   beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
-  beforeEach(() => setupEnv());
+  beforeEach(() => setupEnv({ PRESERVATION_BUCKET }));
   afterEach(() => {
     server.resetHandlers();
+    s3.reset();
     teardownEnv();
   });
   afterAll(() => server.close());
@@ -310,27 +324,85 @@ describe("Provenance service", () => {
       });
     });
 
-    // PLACEHOLDER: until Meadow indexes sidecars, every file set offers one.
-    // Without the placeholder, this file set's Choice has no items.
-    it("offers the source file's store before Meadow indexes it", async () => {
+    it("offers nothing for a file set Meadow hasn't signed", async () => {
       serveFileSet();
       const description = await validateDescription(
         await get("/file-sets/{id}/provenance"),
       );
-      expect(description.provenance.body.items).toHaveLength(1);
+      expect(description.provenance.body.items).toEqual([]);
     });
 
-    it("redirects as=c2pa to the file set's sidecar", async () => {
+    it("offers nothing where the preservation bucket isn't configured", async () => {
+      setupEnv({ PRESERVATION_BUCKET: "" });
       serveFileSet(fileSetFixture(credentialed));
+      const description = await validateDescription(
+        await get("/file-sets/{id}/provenance"),
+      );
+      expect(description.provenance.body.items).toEqual([]);
+    });
+
+    it("serves as=c2pa from the sidecar beside the preservation file", async () => {
+      serveFileSet(fileSetFixture(credentialed));
+      serveSidecar();
       const result = await get("/file-sets/{id}/provenance", "c2pa");
-      expect(result.status).toEqual(303);
-      expect(result.headers.get("location")).toEqual(SIDECAR);
+      expect(result.status).toEqual(200);
+      expect(result.headers.get("content-type")).toEqual("application/c2pa");
+      expect(result.headers.get("content-disposition")).toEqual(
+        'attachment; filename="1234.c2pa"',
+      );
+      expect(new Uint8Array(await result.arrayBuffer())).toEqual(SIDECAR_BYTES);
     });
 
     it("404s as=c2pa for a file set without credentials", async () => {
       serveFileSet();
       const result = await get("/file-sets/{id}/provenance", "c2pa");
       expect(result.status).toEqual(404);
+      expect(s3.calls()).toHaveLength(0);
+    });
+
+    it("404s as=c2pa where the sidecar is gone from the bucket", async () => {
+      serveFileSet(fileSetFixture(credentialed));
+      s3.on(GetObjectCommand).rejects(
+        new NoSuchKey({ message: "NoSuchKey", $metadata: {} }),
+      );
+      const result = await get("/file-sets/{id}/provenance", "c2pa");
+      expect(result.status).toEqual(404);
+    });
+
+    describe("for an Institution file set", () => {
+      const institutional = () =>
+        serveFileSet(
+          fileSetFixture({ ...credentialed, visibility: "Institution" }),
+        );
+
+      it("still offers the sidecar in the description", async () => {
+        institutional();
+        const description = await validateDescription(
+          await get("/file-sets/{id}/provenance"),
+        );
+        expect(description.provenance.body.items).toHaveLength(1);
+      });
+
+      it("withholds the sidecar, and its thumbnail, from an anonymous user", async () => {
+        institutional();
+        serveSidecar();
+        const result = await get("/file-sets/{id}/provenance", "c2pa");
+        expect(result.status).toEqual(403);
+        expect(s3.calls()).toHaveLength(0);
+      });
+
+      it("serves the sidecar to a Northwestern login", async () => {
+        institutional();
+        serveSidecar();
+        const token = await new ApiToken()
+          .user({ sub: "abc123" })
+          .provider("nusso")
+          .sign();
+        const result = await get("/file-sets/{id}/provenance", "c2pa", {
+          cookie: `dcapiTEST=${token}`,
+        });
+        expect(result.status).toEqual(200);
+      });
     });
 
     it("404s a file set the caller can't see", async () => {

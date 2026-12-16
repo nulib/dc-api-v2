@@ -147,7 +147,8 @@ describe("FileSet as IIIF Canvas response transformer", () => {
 
   it("adds a provenance service after the image service when the file set has credentials", async () => {
     const doc = JSON.parse(testFixture("mocks/fileset-image-canvas-1234.json"));
-    doc._source.c2pa_manifest = "https://iiif.test/1234.c2pa";
+    setupEnv({ PRESERVATION_BUCKET: "preservation.test" });
+    doc._source.c2pa_manifest = true;
     const result = await transform({ status: 200, body: JSON.stringify(doc) });
     const canvas = await result.json();
     const body = canvas.items[0].items[0].body;

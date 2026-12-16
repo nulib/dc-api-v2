@@ -246,9 +246,15 @@ The other formats are those of the resource described:
 
 - On `/works/{id}/provenance`, `as=c2pa` and `as=premis` redirect (`303`) to the work's
   own `?as=c2pa` and `?as=premis`.
-- On `/file-sets/{id}/provenance`, `as=c2pa` redirects to the C2PA Manifest Store of the
-  file set's source file, or is a `404` where it has none, and `as=premis` returns the
-  work's PREMIS scoped to the file set and its annotations.
+- On `/file-sets/{id}/provenance`, `as=c2pa` returns the C2PA Manifest Store of the file
+  set's source file (`application/c2pa`), or a `404` where it has none, and `as=premis`
+  returns the work's PREMIS scoped to the file set and its annotations.
+
+The source file's Manifest Store is a sidecar that Meadow signs at ingest. It is bound to
+the preservation file, which the API doesn't serve, so a validator can check its signature
+and read its history but not match it to the file's bytes. It also carries a thumbnail of
+the image, so it needs the same access as the full image: an `Institution` file set's
+store is a `403` without a Northwestern login.
 
 These routes honor `Accept` only in choosing among a format's variants, such as PREMIS
 XML or JSON. Without `as`, every request gets the service description, so a client that
