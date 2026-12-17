@@ -4,10 +4,15 @@ import { dcApiEndpoint } from "../../../environment.ts";
 import { getWork } from "../../opensearch.ts";
 import { transformError } from "../error.ts";
 import {
+  addProvenanceService,
   buildImageResourceId,
   buildImageService,
   hasTranscriptionContent,
 } from "./presentation-api/items.ts";
+import {
+  hasSourceCredentials,
+  presentationContexts,
+} from "../provenance/service.ts";
 import { buildPlaceholderCanvas } from "./presentation-api/placeholder-canvas.ts";
 import type { FileSetSource } from "./types.ts";
 import { ContentTypes } from "../content-types.ts";
@@ -34,7 +39,9 @@ export async function transform(
     transcriptions.length > 0;
 
   const canvas: Record<string, unknown> = {
-    "@context": "http://iiif.io/api/presentation/3/context.json",
+    "@context": hasSourceCredentials(fileSet)
+      ? presentationContexts()
+      : "http://iiif.io/api/presentation/3/context.json",
     id: canvasId,
     type: "Canvas",
     width,
@@ -145,10 +152,11 @@ export function annotationBody(
     body.duration = fileSet.duration;
   }
 
+  addProvenanceService(body, fileSet);
   return body;
 }
 
-function bodyId(fileSet: FileSetSource): string {
+export function bodyId(fileSet: FileSetSource): string {
   if (isImage(fileSet) && fileSet.representative_image_url) {
     return buildImageResourceId(fileSet.representative_image_url, "600,");
   }

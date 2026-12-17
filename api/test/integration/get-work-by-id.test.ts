@@ -110,7 +110,8 @@ describe("Retrieve work by id", () => {
 
       const body = await result.json();
       expect(body.type).toEqual("Manifest");
-      expect(body["@context"]).toEqual(
+      // Extension contexts may precede it, as the provenance service's does.
+      expect([body["@context"]].flat().at(-1)).toEqual(
         "http://iiif.io/api/presentation/3/context.json",
       );
       expect(body.label.none[0]).toEqual("Canary Record TEST 1");

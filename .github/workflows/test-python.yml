@@ -21,6 +21,8 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: "**/pyproject.toml"
+          # The chat Lambda's runtime (chat/template.yaml), not the runner's
+          python-version: "3.12"
       - run: uv sync --group dev
       - name: Check code style
         run: uv run ruff check .

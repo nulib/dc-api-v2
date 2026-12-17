@@ -1,0 +1,16 @@
+{
+  "@context": {
+    "nulprov": "{api}/spec/provenance/0#",
+    "ProvenanceService": "nulprov:ProvenanceService",
+    "provenance": "nulprov:provenance",
+    "profile": {
+      "@id": "http://purl.org/dc/terms/conformsTo",
+      "@type": "@id"
+    },
+    "label": {
+      "@id": "http://www.w3.org/2000/01/rdf-schema#label",
+      "@container": "@language"
+    },
+    "Manifest": "http://iiif.io/api/presentation/3#Manifest"
+  }
+}

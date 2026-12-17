@@ -11,6 +11,7 @@ const ResponseFormatContentTypes: Record<
 > = {
   opensearch: Formats.opensearch.contentType,
   iiif: Formats.iiif.contentType,
+  crjson: Formats.crjson.contentType,
   c2pa: Formats.c2pa.contentType,
   premisxml: Formats.premisxml.contentType,
   premisjson: Formats.premisjson.contentType,

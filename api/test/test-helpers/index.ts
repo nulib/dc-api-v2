@@ -54,10 +54,11 @@ export const TestEnvironment: Record<string, string> = {
 let _savedEnv: Record<string, string | undefined> = {};
 
 export function setupEnv(overrides: Record<string, string> = {}): void {
-  _savedEnv = {};
   const env = { ...TestEnvironment, ...overrides };
   for (const [k, v] of Object.entries(env)) {
-    _savedEnv[k] = process.env[k];
+    // Calls stack (a describe's beforeEach, then a test's own), so keep the
+    // value from before the first one for teardownEnv to restore.
+    if (!(k in _savedEnv)) _savedEnv[k] = process.env[k];
     process.env[k] = v;
   }
 }

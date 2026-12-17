@@ -36,6 +36,7 @@ cat <<EOF > env.json
     "MEDIA_CONVERT_ENDPOINT": "${media_convert_endpoint}",
     "MEDIA_CONVERT_JOB_QUEUE_ARN": "${media_convert_queue}",
     "MEDIA_CONVERT_ROLE_ARN": "arn:aws:iam::${aws_account_id}:role/service-role/MediaConvert_Default_Role",
+    "PRESERVATION_BUCKET": "${DEV_PREFIX}-${DEV_ENV}-preservation",
     "PYRAMID_BUCKET": "${DEV_PREFIX}-${DEV_ENV}-pyramids",
     "REPOSITORY_EMAIL": "repository@northwestern.edu",
     "SEND_TEMPLATED_EMAIL_FUNCTION": "arn:aws:lambda:us-east-1:123456789012:function:sendTemplatedEmailFunction",

@@ -49,18 +49,16 @@ const CHARACTERIZED_TYPES = new Set(["file", "bitstream"]);
 const UNKNOWN_FORMAT = "application/octet-stream";
 
 const WORK_IDENTIFIER_TYPE = "Meadow Work";
+const FILE_SET_IDENTIFIER_TYPE = "Meadow FileSet";
+const ANNOTATION_IDENTIFIER_TYPE = "Meadow FileSetAnnotation";
 const ACTIVITY_IDENTIFIER_TYPE = "Meadow AI activity";
 
 type XmlNode = Record<string, unknown>;
 
-/**
- * The AI provenance of a work's metadata as PREMIS 3.0.
- *
- * The default response is PREMIS XML, valid against the Library of Congress
- * schema. `Accept: application/json` returns Meadow's PREMIS-shaped projection
- * instead, as indexed. A work no AI activity has touched gets a document
- * describing the work with no events, rather than a 404.
- */
+type FileSetScope = {
+  id: string;
+  annotations?: { id?: string }[] | null;
+};
 
 function asJson(data: PremisExport): Response {
   return new Response(JSON.stringify({ data, info: appInfo() }), {
@@ -83,16 +81,27 @@ function asXml(data: PremisExport, source: ProvenanceWorkSource): Response {
   });
 }
 
+/**
+ * The AI provenance of a work's metadata as PREMIS 3.0.
+ *
+ * The default response is PREMIS XML, valid against the Library of Congress
+ * schema. `Accept: application/json` returns Meadow's PREMIS-shaped projection
+ * instead, as indexed. A work no AI activity has touched gets a document
+ * describing the work with no events, rather than a 404.
+ *
+ * With `fileSet`, the document is scoped to one of the work's file sets.
+ */
 export async function transform(
   response: { status: number; body: string },
-  options: { format?: string | null } = {},
+  options: { format?: string | null; fileSet?: FileSetScope } = {},
 ): Promise<Response> {
   if (response.status !== 200) return transformError(response);
 
   const source = (
     JSON.parse(response.body) as OpenSearchGetResponse<ProvenanceWorkSource>
   )._source!;
-  const data = source.ai_provenance_exports?.premis ?? emptyExport(source);
+  const work = source.ai_provenance_exports?.premis ?? emptyExport(source);
+  const data = options.fileSet ? fileSetExport(work, options.fileSet) : work;
   switch (options.format) {
     case "json":
       return asJson(data);
@@ -112,6 +121,47 @@ function emptyExport(source: ProvenanceWorkSource): PremisExport {
     events: [],
     agents: [],
     rights: [],
+  };
+}
+
+// A file set's share of its work's export: the file set and its annotations
+// (today, transcriptions), the events that targeted them, and the rights of
+// those events' activities. Agents aren't tied to activities in the export,
+// so all of them are kept.
+function fileSetExport(
+  data: PremisExport,
+  fileSet: FileSetScope,
+): PremisExport {
+  const identifier = { type: FILE_SET_IDENTIFIER_TYPE, value: fileSet.id };
+  const annotationIds = new Set(
+    (fileSet.annotations ?? []).map(({ id }) => id),
+  );
+  const inScope = (target: PremisIdentifier) =>
+    sameIdentifier(target, identifier) ||
+    (target.type === ANNOTATION_IDENTIFIER_TYPE &&
+      annotationIds.has(target.value));
+
+  const objects = data.objects.filter((object) => inScope(object.identifier));
+  const events = data.events.filter(
+    (event) => !!event.target && inScope(event.target),
+  );
+  const activityIds = new Set(
+    events.map((event) => event.activity_id).filter(Boolean),
+  );
+
+  return {
+    ...data,
+    scope: { ...data.scope, file_set_id: fileSet.id },
+    // The document is about the file set, so it always describes it.
+    objects: objects.some((object) =>
+      sameIdentifier(object.identifier, identifier),
+    )
+      ? objects
+      : [{ identifier, category: "file", file_set_id: fileSet.id }, ...objects],
+    events,
+    rights: data.rights.filter(
+      (rights) => !!rights.activity_id && activityIds.has(rights.activity_id),
+    ),
   };
 }
 

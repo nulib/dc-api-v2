@@ -642,3 +642,118 @@ describe("file-set metadata enrichment", () => {
     },
   );
 });
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = Record<string, any>;
+
+describe("Provenance service in the Manifest", () => {
+  const signingEnv = {
+    C2PA_CERTIFICATE: testFixture("c2pa/test-chain.pem"),
+    C2PA_KEY: testFixture("c2pa/test-key.pem"),
+  };
+  const provenance = (model: string, id: string) => ({
+    id: `${dcApiEndpoint()}/${model}/${id}/provenance?as=iiif`,
+    type: "ProvenanceService",
+    profile: `${dcApiEndpoint()}/spec/provenance/0`,
+  });
+  const contexts = () => [
+    `${dcApiEndpoint()}/context/provenance.json`,
+    "http://iiif.io/api/presentation/3/context.json",
+  ];
+
+  beforeEach(() => setupEnv({ PRESERVATION_BUCKET: "preservation.test" }));
+
+  // The work fixture, with `c2pa_manifest` indexed on the file sets given.
+  async function manifestFor(
+    fixture: string,
+    credentialed: string[] = [],
+  ): Promise<Json> {
+    const doc = JSON.parse(testFixture(fixture));
+    for (const fileSet of doc._source.file_sets) {
+      if (credentialed.includes(fileSet.id)) {
+        fileSet.c2pa_manifest = true;
+      }
+    }
+    const result = await transform({ status: 200, body: JSON.stringify(doc) });
+    return await result.json();
+  }
+
+  it("is left out where signing isn't configured", async () => {
+    const manifest = await manifestFor("mocks/work-1234.json");
+    expect(manifest.service).toBeUndefined();
+    expect(manifest["@context"]).toEqual(
+      "http://iiif.io/api/presentation/3/context.json",
+    );
+  });
+
+  it("follows the search service and adds the extension context", async () => {
+    setupEnv(signingEnv);
+    server.use(
+      http.post(osUrl(/\/_search$/), () =>
+        HttpResponse.json({
+          hits: {
+            total: { value: 1 },
+            hits: [
+              {
+                _source: {
+                  id: "076dcbd8-8c57-40e8-bdf7-dc9153c87a36",
+                  annotations: [{ type: "transcription", content: "text" }],
+                },
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    const manifest = await manifestFor("mocks/work-1234.json");
+    expect(manifest.service).toEqual([
+      {
+        id: `${dcApiEndpoint()}/works/1234/search?as=iiif`,
+        type: "SearchService2",
+      },
+      provenance("works", "1234"),
+    ]);
+    expect(manifest["@context"]).toEqual(contexts());
+  });
+
+  it("goes after the image service on a credentialed file set's body", async () => {
+    const manifest = await manifestFor("mocks/work-1234.json", [
+      "076dcbd8-8c57-40e8-bdf7-dc9153c87a36",
+    ]);
+    const [credentialed, other] = manifest.items.map(
+      (canvas: Json) => canvas.items[0].items[0].body,
+    );
+    expect(credentialed.service.map((s: Json) => s.type)).toEqual([
+      "ImageService3",
+      "ProvenanceService",
+    ]);
+    expect(credentialed.service[1]).toEqual(
+      provenance("file-sets", "076dcbd8-8c57-40e8-bdf7-dc9153c87a36"),
+    );
+    expect(other.service.map((s: Json) => s.type)).toEqual(["ImageService3"]);
+    // A file set's service needs the extension context even where the work
+    // isn't signed.
+    expect(manifest["@context"]).toEqual(contexts());
+  });
+
+  it("is the only service on a credentialed A/V body", async () => {
+    const source = JSON.parse(
+      testFixture("mocks/work-video-5678.json"),
+    )._source;
+    const [fileSet] = source.file_sets;
+    const manifest = await manifestFor("mocks/work-video-5678.json", [
+      fileSet.id,
+    ]);
+    const body = manifest.items[0].items[0].items[0].body;
+    expect(body.service).toEqual([provenance("file-sets", fileSet.id)]);
+  });
+
+  it("is left off bodies where the preservation bucket isn't configured", async () => {
+    setupEnv({ PRESERVATION_BUCKET: "" });
+    const manifest = await manifestFor("mocks/work-1234.json", [
+      "076dcbd8-8c57-40e8-bdf7-dc9153c87a36",
+    ]);
+    const body = manifest.items[0].items[0].items[0].body;
+    expect(body.service.map((s: Json) => s.type)).toEqual(["ImageService3"]);
+  });
+});

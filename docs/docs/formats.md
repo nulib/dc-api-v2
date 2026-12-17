@@ -220,14 +220,57 @@ auth routes — don't.
 | ---------------------------------------------------- | ------------------------------------------------ |
 | `/works/{id}`                                        | default, `iiif`, `premis`, `c2pa`                |
 | `/works/{id}/search`                                 | `iiif` only — a request without it returns `406` |
+| `/works/{id}/provenance`                             | `iiif` (default), `c2pa`, `premis`               |
 | `/collections`, `/collections/{id}`                  | default, `iiif`                                  |
 | `/file-sets/{id}`                                    | default, `iiif`                                  |
 | `/file-sets/{id}/annotations`, `/annotations/{id}`   | default, `iiif`                                  |
 | `/file-sets/{id}/search`                             | `iiif` only — a request without it returns `406` |
+| `/file-sets/{id}/provenance`                         | `iiif` (default), `c2pa`, `premis`               |
 | `/search`, `/search/{models}`, `/works/{id}/similar` | default, `iiif`                                  |
 
 `premis` and `c2pa` describe a single work's metadata record, so they are meaningful only
-on `/works/{id}`; elsewhere they result in a `406 Not Acceptable` error response.
+on `/works/{id}` and the provenance services below; elsewhere they result in a
+`406 Not Acceptable` error response.
+
+### Provenance services
+
+A work's IIIF Manifest, and the painting annotation body of each of its file sets, name a
+`ProvenanceService` whose `id` is `/works/{id}/provenance?as=iiif` or
+`/file-sets/{id}/provenance?as=iiif`. Its default representation is the service
+description: a W3C Web Annotation of the Manifest or body, whose `body` is a `Choice` of
+provenance records (today, C2PA Content Credentials). It is served as
+`application/ld+json` without the Presentation 3 `profile`, since it is not a
+Presentation resource, and validates against the JSON Schema at `/spec/provenance/0`.
+
+The other formats are those of the resource described:
+
+- On `/works/{id}/provenance`, `as=c2pa` and `as=premis` redirect (`303`) to the work's
+  own `?as=c2pa` and `?as=premis`.
+- On `/file-sets/{id}/provenance`, `as=c2pa` returns the C2PA Content Credentials of the
+  file set's source file, or a `404` where it has none, and `as=premis` returns the work's
+  PREMIS scoped to the file set and its annotations.
+
+The source file's Content Credentials come in two forms. The description lists only the
+crJSON; the sidecar is there for a client that asks for it:
+
+| Form                                 | Media type         | Asked for with                                        |
+| ------------------------------------ | ------------------ | ----------------------------------------------------- |
+| crJSON, the C2PA JSON view (default) | `application/json` | `format=json`, or any `Accept` but `application/c2pa` |
+| the C2PA sidecar, a Manifest Store   | `application/c2pa` | `format=binary`, or `Accept: application/c2pa`        |
+
+`format` wins over `Accept`, as `as` does, and any other value of it is a `400`.
+
+The sidecar is the credential: Meadow signs it at ingest. It is bound to the preservation
+file, which the API doesn't serve, so a validator can check its signature and read its
+history but not match it to the file's bytes. The crJSON is Meadow's description of the
+sidecar for display, made at the same time, and it reports what validating the sidecar
+against the preservation file found then. The sidecar carries a thumbnail of the image, so
+both forms need the same access as the full image: an `Institution` file set's are a `403`
+without a Northwestern login.
+
+These routes honor `Accept` only in choosing among a format's variants, such as PREMIS
+XML or JSON. Without `as`, every request gets the service description, so a client that
+sends `Accept: application/json` isn't handed PREMIS instead.
 
 ### IIIF content-search excerpts
 

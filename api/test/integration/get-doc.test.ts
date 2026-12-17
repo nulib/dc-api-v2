@@ -213,7 +213,8 @@ describe("Doc retrieval routes", () => {
 
       const resultBody = await result.json();
       expect(resultBody.type).toEqual("Canvas");
-      expect(resultBody["@context"]).toEqual(
+      // Extension contexts may precede it, as the provenance service's does.
+      expect([resultBody["@context"]].flat().at(-1)).toEqual(
         "http://iiif.io/api/presentation/3/context.json",
       );
       expect(resultBody.id).toEqual(
