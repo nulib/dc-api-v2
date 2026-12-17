@@ -53,7 +53,7 @@
         "type": { "type": "string" },
         "format": {
           "type": "string",
-          "description": "For C2PA, application/c2pa is a signed Manifest Store and application/json its unsigned definition."
+          "description": "For C2PA, application/c2pa is a signed Manifest Store. application/json is, for a work, the store's unsigned definition and, for a file set, crJSON: the C2PA JSON view of its source file's store."
         },
         "profile": { "type": "string", "format": "uri" },
         "label": { "$ref": "#/$defs/languageMap" }

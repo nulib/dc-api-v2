@@ -62,8 +62,8 @@ export async function workTransform(response: {
  * The ProvenanceService description of a file set's media, for clients that
  * found the service on a painting annotation body.
  *
- * It annotates that body with Meadow's sidecar for the source file, which the
- * credentials of any signed derivative chain back to.
+ * It annotates that body with the Content Credentials of the source file,
+ * which the credentials of any signed derivative chain back to.
  */
 export async function fileSetTransform(response: {
   status: number;
@@ -78,20 +78,25 @@ export async function fileSetTransform(response: {
       "file-sets",
       fileSet.id,
       { id: bodyId(fileSet), type: bodyType(fileSet) },
-      hasSourceCredentials(fileSet)
-        ? [
-            {
-              id: provenanceUrl("file-sets", fileSet.id, "c2pa"),
-              type: "Dataset",
-              format: ContentTypes.C2PA_MANIFEST,
-              profile: C2PA_PROFILE,
-              label: { en: ["Content Credentials for the source file"] },
-            },
-          ]
-        : [],
+      hasSourceCredentials(fileSet) ? sourceCredentials(fileSet.id) : [],
     ),
     fileSet.modified_date,
   );
+}
+
+// The source file's Content Credentials as crJSON, which a viewer can display
+// without a C2PA library. The same URL serves the sidecar itself to a client
+// that asks for `application/c2pa`, but the Choice doesn't list it.
+function sourceCredentials(fileSetId: string): Description[] {
+  return [
+    {
+      id: provenanceUrl("file-sets", fileSetId, "c2pa"),
+      type: "Dataset",
+      format: "application/json",
+      profile: C2PA_PROFILE,
+      label: { en: ["Content Credentials for the source file (crJSON)"] },
+    },
+  ];
 }
 
 function documentSource<T>(response: { body: string }): T {

@@ -41,6 +41,12 @@ const PRESERVATION_BUCKET = "preservation.test";
 // Meadow's preservation key for file set 1234, plus `.c2pa`.
 const SIDECAR_KEY = "12/34/1234.c2pa";
 const SIDECAR_BYTES = new Uint8Array([0x63, 0x32, 0x70, 0x61]);
+// Meadow's crJSON description of that sidecar, beside it.
+const CRJSON_KEY = `${SIDECAR_KEY}.json`;
+const CRJSON = {
+  "@context": { "@vocab": "https://c2pa.org/crjson" },
+  manifests: [{ label: "urn:c2pa:1234" }],
+};
 const ANNOTATION_ID = "36a47020-5410-4dda-a7ca-967fe3885bcd";
 
 const signingEnv = {
@@ -137,15 +143,16 @@ function fileSetFixture(
 
 const credentialed = { c2pa_manifest: true };
 
+// `query` is the `as` value, or the whole query string's parameters.
 async function get(
   path: string,
-  as?: string,
+  query?: string | Record<string, string>,
   headers: Record<string, string> = {},
 ): Promise<Response> {
   return await sendRequest(
     buildRequest("GET", path, {
       pathParams: { id: 1234 },
-      queryParams: as ? { as } : {},
+      queryParams: typeof query === "string" ? { as: query } : (query ?? {}),
       headers,
     }),
   );
@@ -177,12 +184,15 @@ function validatePremis(xml: string): { valid: boolean; report: string } {
 describe("Provenance service", () => {
   const server = setupServer();
   const s3 = mockClient(S3Client);
-  const serveSidecar = () =>
-    s3
-      .on(GetObjectCommand, { Bucket: PRESERVATION_BUCKET, Key: SIDECAR_KEY })
-      .resolves({
-        Body: { transformToByteArray: async () => SIDECAR_BYTES },
-      } as never);
+  const serveObject = (Key: string, bytes: Uint8Array) =>
+    s3.on(GetObjectCommand, { Bucket: PRESERVATION_BUCKET, Key }).resolves({
+      Body: { transformToByteArray: async () => bytes },
+    } as never);
+  // The sidecar and its crJSON, as Meadow leaves them.
+  const serveSidecar = () => {
+    serveObject(SIDECAR_KEY, SIDECAR_BYTES);
+    serveObject(CRJSON_KEY, new TextEncoder().encode(JSON.stringify(CRJSON)));
+  };
   const serveWork = (doc = workFixture()) =>
     server.use(http.get(WORK_URL, () => HttpResponse.json(doc)));
   const serveFileSet = (doc = fileSetFixture()) =>
@@ -310,9 +320,11 @@ describe("Provenance service", () => {
               {
                 id: `${API}/file-sets/1234/provenance?as=c2pa`,
                 type: "Dataset",
-                format: "application/c2pa",
+                format: "application/json",
                 profile: C2PA_PROFILE,
-                label: { en: ["Content Credentials for the source file"] },
+                label: {
+                  en: ["Content Credentials for the source file (crJSON)"],
+                },
               },
             ],
           },
@@ -341,10 +353,24 @@ describe("Provenance service", () => {
       expect(description.provenance.body.items).toEqual([]);
     });
 
-    it("serves as=c2pa from the sidecar beside the preservation file", async () => {
+    it("serves as=c2pa as the sidecar's crJSON", async () => {
       serveFileSet(fileSetFixture(credentialed));
       serveSidecar();
       const result = await get("/file-sets/{id}/provenance", "c2pa");
+      expect(result.status).toEqual(200);
+      expect(result).toHaveResponseFormat("crjson");
+      expect(result.headers.get("content-disposition")).toBeNull();
+      expect(result.headers.get("vary")).toContain("Accept");
+      expect(await result.json()).toEqual(CRJSON);
+    });
+
+    it("serves the sidecar itself, beside the preservation file, with format=binary", async () => {
+      serveFileSet(fileSetFixture(credentialed));
+      serveSidecar();
+      const result = await get("/file-sets/{id}/provenance", {
+        as: "c2pa",
+        format: "binary",
+      });
       expect(result.status).toEqual(200);
       expect(result.headers.get("content-type")).toEqual("application/c2pa");
       expect(result.headers.get("content-disposition")).toEqual(
@@ -353,12 +379,73 @@ describe("Provenance service", () => {
       expect(new Uint8Array(await result.arrayBuffer())).toEqual(SIDECAR_BYTES);
     });
 
-    it("404s as=c2pa for a file set without credentials", async () => {
-      serveFileSet();
-      const result = await get("/file-sets/{id}/provenance", "c2pa");
-      expect(result.status).toEqual(404);
+    it.each([
+      ["application/c2pa", "c2pa"],
+      ["application/json;q=0.5, application/c2pa", "c2pa"],
+      ["application/json", "crjson"],
+      ["application/c2pa;q=0.5, application/json", "crjson"],
+      ["*/*", "crjson"],
+      ["text/csv", "crjson"],
+    ] as const)("serves Accept: %s as %s", async (accept, format) => {
+      serveFileSet(fileSetFixture(credentialed));
+      serveSidecar();
+      const result = await get("/file-sets/{id}/provenance", "c2pa", {
+        accept,
+      });
+      expect(result.status).toEqual(200);
+      expect(result).toHaveResponseFormat(format);
+    });
+
+    it.each([
+      ["json", "application/c2pa", "crjson"],
+      ["binary", "application/json", "c2pa"],
+    ] as const)(
+      "lets format=%s override Accept: %s",
+      async (format, accept, served) => {
+        serveFileSet(fileSetFixture(credentialed));
+        serveSidecar();
+        const result = await get(
+          "/file-sets/{id}/provenance",
+          { as: "c2pa", format },
+          { accept },
+        );
+        expect(result).toHaveResponseFormat(served);
+      },
+    );
+
+    it("400s a format it doesn't know, before looking anything up", async () => {
+      const result = await get("/file-sets/{id}/provenance", {
+        as: "c2pa",
+        format: "raw",
+      });
+      expect(result.status).toEqual(400);
+      expect((await result.json()).message).toEqual(
+        "format must be json or binary",
+      );
       expect(s3.calls()).toHaveLength(0);
     });
+
+    it("ignores format where as isn't c2pa", async () => {
+      serveFileSet();
+      const result = await get("/file-sets/{id}/provenance", {
+        as: "iiif",
+        format: "raw",
+      });
+      expect(result.status).toEqual(200);
+    });
+
+    it.each(["json", "binary"])(
+      "404s format=%s for a file set without credentials",
+      async (format) => {
+        serveFileSet();
+        const result = await get("/file-sets/{id}/provenance", {
+          as: "c2pa",
+          format,
+        });
+        expect(result.status).toEqual(404);
+        expect(s3.calls()).toHaveLength(0);
+      },
+    );
 
     it("404s as=c2pa where the sidecar is gone from the bucket", async () => {
       serveFileSet(fileSetFixture(credentialed));
@@ -369,13 +456,28 @@ describe("Provenance service", () => {
       expect(result.status).toEqual(404);
     });
 
+    it("404s the crJSON, but not the sidecar, where Meadow couldn't describe it", async () => {
+      serveFileSet(fileSetFixture(credentialed));
+      serveObject(SIDECAR_KEY, SIDECAR_BYTES);
+      s3.on(GetObjectCommand, { Key: CRJSON_KEY }).rejects(
+        new NoSuchKey({ message: "NoSuchKey", $metadata: {} }),
+      );
+      const json = await get("/file-sets/{id}/provenance", "c2pa");
+      expect(json.status).toEqual(404);
+      const binary = await get("/file-sets/{id}/provenance", {
+        as: "c2pa",
+        format: "binary",
+      });
+      expect(binary.status).toEqual(200);
+    });
+
     describe("for an Institution file set", () => {
       const institutional = () =>
         serveFileSet(
           fileSetFixture({ ...credentialed, visibility: "Institution" }),
         );
 
-      it("still offers the sidecar in the description", async () => {
+      it("still offers the credentials in the description", async () => {
         institutional();
         const description = await validateDescription(
           await get("/file-sets/{id}/provenance"),
@@ -383,13 +485,19 @@ describe("Provenance service", () => {
         expect(description.provenance.body.items).toHaveLength(1);
       });
 
-      it("withholds the sidecar, and its thumbnail, from an anonymous user", async () => {
-        institutional();
-        serveSidecar();
-        const result = await get("/file-sets/{id}/provenance", "c2pa");
-        expect(result.status).toEqual(403);
-        expect(s3.calls()).toHaveLength(0);
-      });
+      it.each(["json", "binary"])(
+        "withholds format=%s from an anonymous user",
+        async (format) => {
+          institutional();
+          serveSidecar();
+          const result = await get("/file-sets/{id}/provenance", {
+            as: "c2pa",
+            format,
+          });
+          expect(result.status).toEqual(403);
+          expect(s3.calls()).toHaveLength(0);
+        },
+      );
 
       it("serves the sidecar to a Northwestern login", async () => {
         institutional();

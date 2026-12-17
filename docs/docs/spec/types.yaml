@@ -119,6 +119,21 @@ components:
           - iiif
           - c2pa
           - premis
+    sidecarFormat:
+      name: format
+      in: query
+      required: false
+      description: >-
+        With `as=c2pa`, the form of the source file's Content Credentials:
+        `json`, crJSON (the C2PA JSON view of the Manifest Store), or `binary`,
+        the C2PA sidecar itself. It overrides the `Accept` header, which
+        otherwise chooses: `application/c2pa` gets the sidecar and anything else
+        crJSON. Ignored with any other `as`.
+      schema:
+        type: string
+        enum:
+          - json
+          - binary
     thumbnailAspect:
       name: aspect
       in: query

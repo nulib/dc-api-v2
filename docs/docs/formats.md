@@ -246,15 +246,27 @@ The other formats are those of the resource described:
 
 - On `/works/{id}/provenance`, `as=c2pa` and `as=premis` redirect (`303`) to the work's
   own `?as=c2pa` and `?as=premis`.
-- On `/file-sets/{id}/provenance`, `as=c2pa` returns the C2PA Manifest Store of the file
-  set's source file (`application/c2pa`), or a `404` where it has none, and `as=premis`
-  returns the work's PREMIS scoped to the file set and its annotations.
+- On `/file-sets/{id}/provenance`, `as=c2pa` returns the C2PA Content Credentials of the
+  file set's source file, or a `404` where it has none, and `as=premis` returns the work's
+  PREMIS scoped to the file set and its annotations.
 
-The source file's Manifest Store is a sidecar that Meadow signs at ingest. It is bound to
-the preservation file, which the API doesn't serve, so a validator can check its signature
-and read its history but not match it to the file's bytes. It also carries a thumbnail of
-the image, so it needs the same access as the full image: an `Institution` file set's
-store is a `403` without a Northwestern login.
+The source file's Content Credentials come in two forms. The description lists only the
+crJSON; the sidecar is there for a client that asks for it:
+
+| Form                                 | Media type         | Asked for with                                        |
+| ------------------------------------ | ------------------ | ----------------------------------------------------- |
+| crJSON, the C2PA JSON view (default) | `application/json` | `format=json`, or any `Accept` but `application/c2pa` |
+| the C2PA sidecar, a Manifest Store   | `application/c2pa` | `format=binary`, or `Accept: application/c2pa`        |
+
+`format` wins over `Accept`, as `as` does, and any other value of it is a `400`.
+
+The sidecar is the credential: Meadow signs it at ingest. It is bound to the preservation
+file, which the API doesn't serve, so a validator can check its signature and read its
+history but not match it to the file's bytes. The crJSON is Meadow's description of the
+sidecar for display, made at the same time, and it reports what validating the sidecar
+against the preservation file found then. The sidecar carries a thumbnail of the image, so
+both forms need the same access as the full image: an `Institution` file set's are a `403`
+without a Northwestern login.
 
 These routes honor `Accept` only in choosing among a format's variants, such as PREMIS
 XML or JSON. Without `as`, every request gets the service description, so a client that

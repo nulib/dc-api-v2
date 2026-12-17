@@ -42,6 +42,14 @@ export const Formats = {
       charset: "UTF-8",
     },
   },
+  // crJSON, C2PA's JSON view of a Manifest Store. Where a route serves both,
+  // `as=c2pa` names it and the store itself, and the view comes first: only a
+  // request that asks for `application/c2pa` gets the binary store.
+  crjson: {
+    as: ["c2pa"],
+    accept: ["application/json"],
+    contentType: { mime: "application/json", charset: "UTF-8" },
+  },
   c2pa: {
     as: ["c2pa"],
     accept: ["application/c2pa"],

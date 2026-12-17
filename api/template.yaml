@@ -217,14 +217,17 @@ Resources:
               Action:
                 - s3:GetObject
               Resource: !Sub "arn:aws:s3:::${PyramidBucket}/*"
-            # C2PA sidecars only: never the preservation files beside them.
+            # C2PA sidecars and their crJSON only: never the preservation files
+            # beside them.
             - Fn::If:
                 - HasPreservationBucket
                 - Sid: ReadC2paSidecars
                   Effect: Allow
                   Action:
                     - s3:GetObject
-                  Resource: !Sub "arn:aws:s3:::${PreservationBucket}/*.c2pa"
+                  Resource:
+                    - !Sub "arn:aws:s3:::${PreservationBucket}/*.c2pa"
+                    - !Sub "arn:aws:s3:::${PreservationBucket}/*.c2pa.json"
                 - !Ref AWS::NoValue
             - Sid: ESHTTPPolicy
               Effect: Allow

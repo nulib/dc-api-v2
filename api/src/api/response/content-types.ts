@@ -2,6 +2,7 @@ import { contentTypeFor } from "./formats.ts";
 
 export const ContentTypes = {
   C2PA_MANIFEST: contentTypeFor("c2pa"),
+  CRJSON: contentTypeFor("crjson"),
   JSON: contentTypeFor("opensearch"),
   IIIF_JSON_LD: contentTypeFor("iiif"),
   PREMIS_JSON: contentTypeFor("premisjson"),
